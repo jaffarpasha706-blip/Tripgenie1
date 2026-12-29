@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TripGenie | Travel Planner</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+:root{--blue:#2457c5;--ink:#172554;--muted:#64748b;--bg:#f3f6ff}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:26px 20px 30px;color:#fff;background:linear-gradient(135deg,#173d91,#4387f5);border-radius:0 0 26px 26px}
+header h1{font-size:29px;margin:0 0 6px} header p{margin:0;color:#e4edff}
+main{width:min(100%,680px);margin:auto;padding:14px}
+.card{background:white;border-radius:18px;padding:18px;margin:14px 0;box-shadow:0 5px 20px #1e3a8a0c}
+h2{font-size:20px;margin:0 0 12px} h3{font-size:17px;margin:10px 0}
+label{display:block;font-weight:650;margin:14px 0 7px}
+input,select{width:100%;padding:13px;border:1px solid #cbd5e1;border-radius:11px;font-size:16px;background:#fff;color:var(--ink)}
+button{border:0;border-radius:11px;padding:13px 15px;font-size:15px;font-weight:700;cursor:pointer}
+.primary{width:100%;margin-top:18px;background:var(--blue);color:#fff}
+.secondary{background:#e8efff;color:#214aa5}
+.danger{background:#fee2e2;color:#b91c1c}
+.hint{font-size:13px;color:var(--muted);line-height:1.5}
+.day{background:#f5f8ff;border:1px solid #e5edff;padding:13px;border-radius:13px;margin:11px 0}
+.place{padding:10px 0;border-bottom:1px solid #edf0f6}
+.place:last-child{border-bottom:0}
+#map{height:260px;border-radius:13px;background:#e8eef8}
+.weatherbox{background:#edf6ff;border-radius:13px;padding:14px}
+.saved{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 0;border-bottom:1px solid #edf0f6}
+.saved:last-child{border:0}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+</style>
+</head>
+<body>
+<header>
+  <h1>✈️ TripGenie</h1>
+  <p>Your simple travel planning companion</p>
+</header>
+<main>
+  <section class="card">
+    <h2>🌍 Plan your trip</h2>
+    <label for="city">Destination city</label>
+    <input id="city" value="Madurai" placeholder="Example: Madurai">
+    <label for="days">Number of days</label>
+    <select id="days">
+      <option value="1">1 day</option><option value="2">2 days</option>
+      <option value="3" selected>3 days</option><option value="4">4 days</option><option value="5">5 days</option>
+    </select>
+    <label for="budget">Total budget (₹)</label>
+    <input id="budget" type="number" min="1" value="5000" placeholder="Example: 5000">
+    <button class="primary" id="createBtn">✨ Create my trip</button>
+    <p class="hint">This starter version creates a sample plan. Live weather and the map need an internet connection.</p>
+  </section>
+
+  <section class="card" id="plan">
+    <h2>🎒 Your trip plan</h2>
+    <p class="hint">Enter your details and tap “Create my trip”.</p>
+  </section>
+
+  <section class="card">
+    <h2>🌤️ Live weather</h2>
+    <div id="weather"><p class="hint">Weather appears after you create a trip.</p></div>
+  </section>
+
+  <section class="card">
+    <h2>📍 Places map</h2>
+    <div id="map"></div>
+    <p class="hint">Map data © OpenStreetMap contributors.</p>
+  </section>
+
+  <section class="card">
+    <h2>💾 Saved trips</h2>
+    <div id="savedTrips"><p class="hint">No saved trips yet.</p></div>
+  </section>
+  <footer>TripGenie · Mobile-friendly starter project</footer>
+</main>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+const maduraiPlaces = [
+ {name:"Meenakshi Amman Temple",type:"Temple",cost:0,lat:9.9195,lng:78.1193},
+ {name:"Thirumalai Nayakkar Mahal",type:"Heritage",cost:20,lat:9.9138,lng:78.1233},
+ {name:"Gandhi Memorial Museum",type:"Museum",cost:15,lat:9.9301,lng:78.1380},
+ {name:"Vandiyur Mariamman Teppakulam",type:"Lake",cost:0,lat:9.9057,lng:78.1515},
+ {name:"Alagar Kovil",type:"Temple",cost:0,lat:10.0735,lng:78.2130}
+];
+let mapInstance=null, mapMarkers=[];
+function initMap(){
+ if(mapInstance) return;
+ if(!window.L){document.getElementById("map").textContent="Map library could not load. Check internet and reload.";return;}
+ mapInstance=L.map("map").setView([9.9252,78.1198],12);
+ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(mapInstance);
+}
+function renderMap(places){
+ initMap(); if(!mapInstance)return;
+ mapMarkers.forEach(m=>mapInstance.removeLayer(m));mapMarkers=[];
+ places.forEach(p=>mapMarkers.push(L.marker([p.lat,p.lng]).addTo(mapInstance).bindPopup(p.name)));
+ if(mapMarkers.length)mapInstance.fitBounds(L.featureGroup(mapMarkers).getBounds().pad(.15));
+ setTimeout(()=>mapInstance.invalidateSize(),250);
+}
+function getCityPlaces(city){
+ return city.toLowerCase().includes("madurai")?maduraiPlaces:[];
+}
+async function loadWeather(city){
+ const box=document.getElementById("weather");
+ box.innerHTML="<p>⏳ Loading current weather…</p>";
+ try{
+  const g=await fetch("https://geocoding-api.open-meteo.com/v1/search?name="+encodeURIComponent(city)+"&count=1&language=en&format=json");
+  if(!g.ok)throw new Error("Location lookup failed");
+  const gd=await g.json();
+  if(!gd.results?.length)throw new Error("City not found");
+  const loc=gd.results[0];
+  const r=await fetch("https://api.open-meteo.com/v1/forecast?latitude="+loc.latitude+"&longitude="+loc.longitude+"&current=temperature_2m,relative_humidity_2m,wind_speed_10m");
+  if(!r.ok)throw new Error("Weather request failed");
+  const d=await r.json(), c=d.current;
+  box.innerHTML='<div class="weatherbox"><h3>🌤️ '+loc.name+'</h3><h2>🌡️ '+c.temperature_2m+'°C</h2><p>💧 Humidity: '+c.relative_humidity_2m+'%</p><p>💨 Wind: '+c.wind_speed_10m+' km/h</p><p class="hint">Current conditions · Open-Meteo</p></div>';
+ }catch(e){box.innerHTML='<p>⚠️ Weather could not load. Check internet and try again.</p>';}
+}
+function createTrip(){
+ const city=document.getElementById("city").value.trim();
+ const days=Number(document.getElementById("days").value);
+ const budget=Number(document.getElementById("budget").value);
+ const plan=document.getElementById("plan");
+ if(!city||!Number.isFinite(budget)||budget<=0){plan.innerHTML="<h2>⚠️ Check your details</h2><p>Enter a city and a budget greater than zero.</p>";return;}
+ const places=getCityPlaces(city);
+ let out="<h2>🎉 "+escapeHtml(city)+" trip plan</h2><p><b>Duration:</b> "+days+" days · <b>Budget:</b> ₹"+budget.toLocaleString("en-IN")+"</p>";
+ for(let i=0;i<days;i++){
+  out+='<div class="day"><h3>📅 Day '+(i+1)+'</h3>';
+  if(places.length){
+   const p=places[i%places.length];
+   out+='<div class="place"><b>📍 '+escapeHtml(p.name)+'</b><br><span class="hint">'+escapeHtml(p.type)+' · Estimated entry: ₹'+p.cost+'</span></div>';
+  }else{
+   out+='<p>📍 Explore a popular attraction in '+escapeHtml(city)+'.</p><p>🍽️ Try local food and enjoy sightseeing.</p>';
+  }
+  out+='<p>💰 Suggested daily budget: ₹'+Math.round(budget/days).toLocaleString("en-IN")+'</p></div>';
+ }
+ out+='<p class="hint">💡 Tip: Check attraction timings before travelling and keep a little money aside for unexpected costs.</p>';
+ out+='<button class="primary" id="saveBtn">💾 Save this trip</button>';
+ plan.innerHTML=out;
+ document.getElementById("saveBtn").addEventListener("click",saveTrip);
+ if(places.length)renderMap(places);else{initMap();if(mapInstance)mapInstance.setView([20,0],2);}
+ loadWeather(city);
+}
+function escapeHtml(s){return s.replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function saveTrip(){
+ const trips=JSON.parse(localStorage.getItem("tripgenieTrips")||"[]");
+ trips.push({city:document.getElementById("city").value.trim(),days:document.getElementById("days").value,budget:document.getElementById("budget").value});
+ localStorage.setItem("tripgenieTrips",JSON.stringify(trips));renderSavedTrips();
+}
+function deleteTrip(i){
+ const trips=JSON.parse(localStorage.getItem("tripgenieTrips")||"[]");trips.splice(i,1);
+ localStorage.setItem("tripgenieTrips",JSON.stringify(trips));renderSavedTrips();
+}
+function renderSavedTrips(){
+ const trips=JSON.parse(localStorage.getItem("tripgenieTrips")||"[]"),box=document.getElementById("savedTrips");
+ if(!trips.length){box.innerHTML='<p class="hint">No saved trips yet.</p>';return;}
+ box.innerHTML="";
+ trips.forEach((t,i)=>{
+  const row=document.createElement("div");row.className="saved";
+  const info=document.createElement("span");info.textContent=t.city+" · "+t.days+" days · ₹"+t.budget;
+  const btn=document.createElement("button");btn.className="danger";btn.textContent="Delete";btn.addEventListener("click",()=>deleteTrip(i));
+  row.append(info,btn);box.appendChild(row);
+ });
+}
+document.getElementById("createBtn").addEventListener("click",createTrip);
+renderSavedTrips();
+</script>
+</body>
+</html>
